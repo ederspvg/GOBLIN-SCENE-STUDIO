@@ -1,0 +1,8 @@
+{
+  "name": "GOBLIN-SCENE-STUDIO",
+  "description": "Online-first and local-ready 3D scenario composer, canonical level-design builder, Blender asset connector, 2D graphic-novel noir texture studio, and Godot 4.8 packager for UUH: As Ruínas de Tapera.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

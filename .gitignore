@@ -1,0 +1,23 @@
+# Dependencies & builds
+node_modules/
+build/
+dist/
+coverage/
+server.js
+
+# Secrets & environment files (strictly blocked except .env.example)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Generated exports, temp assets & Blender files
+exports/
+temp_assets/
+*.blend
+*.blend*
+
+# OS & logs
+.DS_Store
+*.log
