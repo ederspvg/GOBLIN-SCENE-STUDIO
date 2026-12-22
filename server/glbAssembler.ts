@@ -157,32 +157,82 @@ export async function assembleSceneGlb(params: {
   if (albedoTex) floorMat.setBaseColorTexture(albedoTex);
   if (normalTex) floorMat.setNormalTexture(normalTex);
 
-  // 1. Ground slab + Godot `-col` suffix so Godot 4.8 auto-generates StaticBody3D collision
+  const floors =
+    blueprint.floors && blueprint.floors.length > 0
+      ? [...blueprint.floors].sort((a, b) => a.level - b.level)
+      : [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: blueprint.envelope.height }];
+
+  const getFloorElevation = (level: number | undefined): number => {
+    const lv = level ?? 0;
+    const found = floors.find((f) => f.level === lv);
+    return found ? found.elevationY : 0;
+  };
+
+  // 1. Ground slab (level 0) + intermediate / basement floor slabs with `-col` suffix
   const slabMesh = addBoxMesh(
     doc,
     buffer,
-    'FloorSlab-col',
+    'FloorSlab_L0-col',
     blueprint.envelope.width,
     0.2,
     blueprint.envelope.depth,
     floorMat,
   );
   const slabNode = doc
-    .createNode('FloorSlab-col')
+    .createNode('FloorSlab_L0-col')
     .setMesh(slabMesh)
     .setTranslation([0, -0.2, 0]);
   rootNode.addChild(slabNode);
 
-  // 2. Architectural walls (split cleanly around doorways/windows) with `-col` suffix
+  for (const fl of floors) {
+    if (fl.level === 0) continue;
+    const flZones = blueprint.zones.filter((z) => (z.floorLevel ?? 0) === fl.level);
+    if (flZones.length > 0) {
+      flZones.forEach((z, zi) => {
+        const zMesh = addBoxMesh(
+          doc,
+          buffer,
+          `FloorSlab_L${fl.level}_${zi}-col`,
+          z.width,
+          0.18,
+          z.depth,
+          floorMat,
+        );
+        const zNode = doc
+          .createNode(`FloorSlab_L${fl.level}_${zi}-col`)
+          .setMesh(zMesh)
+          .setTranslation([z.x, fl.elevationY - 0.18, z.z]);
+        rootNode.addChild(zNode);
+      });
+    } else {
+      const fullMesh = addBoxMesh(
+        doc,
+        buffer,
+        `FloorSlab_L${fl.level}-col`,
+        blueprint.envelope.width,
+        0.18,
+        blueprint.envelope.depth,
+        floorMat,
+      );
+      const fullNode = doc
+        .createNode(`FloorSlab_L${fl.level}-col`)
+        .setMesh(fullMesh)
+        .setTranslation([0, fl.elevationY - 0.18, 0]);
+      rootNode.addChild(fullNode);
+    }
+  }
+
+  // 2. Architectural walls (positioned at each floor's elevationY) with `-col` suffix
   const buildWall = (wall: WallSegment, idx: number) => {
     const dx = wall.x2 - wall.x1;
     const dz = wall.z2 - wall.z1;
     const length = Math.hypot(dx, dz);
     if (length < 0.2) return;
     const angle = -Math.atan2(dz, dx);
+    const elevY = getFloorElevation(wall.floorLevel);
     const wallGroup = doc
-      .createNode(`Wall_${idx}_${wall.id}`)
-      .setTranslation([wall.x1, 0, wall.z1])
+      .createNode(`Wall_L${wall.floorLevel ?? 0}_${idx}_${wall.id}`)
+      .setTranslation([wall.x1, elevY, wall.z1])
       .setRotation(eulerYToQuat(angle));
 
     const addSeg = (segName: string, startAlong: number, segLen: number, yBase: number, segH: number) => {
@@ -220,22 +270,46 @@ export async function assembleSceneGlb(params: {
 
   blueprint.walls.forEach(buildWall);
 
-  // 3. Optional roof slab (non-cutaway exterior/mixed)
-  if (!blueprint.cutawayCeiling && blueprint.framing !== 'exterior') {
-    const roofMesh = addBoxMesh(
-      doc,
-      buffer,
-      'RoofSlab-col',
-      blueprint.envelope.width + 0.4,
-      0.18,
-      blueprint.envelope.depth + 0.4,
-      archMat,
+  // 3. Optional roof slab over top floor indoor footprint (leaves outdoor parking open-air)
+  const topFloor = floors[floors.length - 1];
+  if (!blueprint.cutawayCeiling && blueprint.framing !== 'exterior' && topFloor) {
+    const roofY = topFloor.elevationY + topFloor.ceilingHeight;
+    const topIndoorZones = blueprint.zones.filter(
+      (z) => (z.floorLevel ?? 0) === topFloor.level && !z.isOutdoor,
     );
-    const roofNode = doc
-      .createNode('RoofSlab-col')
-      .setMesh(roofMesh)
-      .setTranslation([0, blueprint.envelope.height, 0]);
-    rootNode.addChild(roofNode);
+    if (topIndoorZones.length > 0) {
+      topIndoorZones.forEach((z, idx) => {
+        const roofMesh = addBoxMesh(
+          doc,
+          buffer,
+          `RoofSlab_${idx}-col`,
+          z.width + 0.35,
+          0.18,
+          z.depth + 0.35,
+          archMat,
+        );
+        const roofNode = doc
+          .createNode(`RoofSlab_${idx}-col`)
+          .setMesh(roofMesh)
+          .setTranslation([z.x, roofY, z.z]);
+        rootNode.addChild(roofNode);
+      });
+    } else {
+      const roofMesh = addBoxMesh(
+        doc,
+        buffer,
+        'RoofSlab-col',
+        blueprint.envelope.width + 0.4,
+        0.18,
+        blueprint.envelope.depth + 0.4,
+        archMat,
+      );
+      const roofNode = doc
+        .createNode('RoofSlab-col')
+        .setMesh(roofMesh)
+        .setTranslation([0, roofY, 0]);
+      rootNode.addChild(roofNode);
+    }
   }
 
   // 4. Placed props & BlenderKit proxies
@@ -269,6 +343,7 @@ export async function assembleSceneGlb(params: {
       .setScale([asset.scale.x, asset.scale.y, asset.scale.z])
       .setExtras({
         archetype: asset.archetype,
+        floor_level: asset.floorLevel ?? 0,
         source: asset.source,
         asset_id: asset.assetId ?? null,
         license: asset.license ?? 'CC0 / Studio Procedural',

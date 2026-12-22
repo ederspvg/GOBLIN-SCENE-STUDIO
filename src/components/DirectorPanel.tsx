@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react';
 import { Sparkles, Upload, Layers, Compass, RotateCcw } from 'lucide-react';
 import { CANONICAL_LOCATIONS } from '../../shared/locations';
 import type {
+  FloorLevelSpec,
   SceneBlueprint,
   SceneFraming,
   SceneScope,
@@ -61,6 +62,62 @@ export function DirectorPanel({
     reader.readAsDataURL(file);
   };
 
+  const currentFloors: FloorLevelSpec[] =
+    blueprint.floors && blueprint.floors.length > 0
+      ? blueprint.floors
+      : [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: blueprint.envelope.height }];
+
+  const aboveGroundCount = Math.max(
+    1,
+    Math.min(3, currentFloors.filter((f) => f.level >= 0).length),
+  );
+  const hasBasement = currentFloors.some((f) => f.level < 0);
+
+  const rebuildFloorStack = (count: number, includeBasement: boolean, floorH: number): FloorLevelSpec[] => {
+    const stack: FloorLevelSpec[] = [];
+    if (includeBasement) {
+      stack.push({
+        level: -1,
+        name: 'Subsolo (Z=-1)',
+        elevationY: Number((-Math.max(3.0, floorH)).toFixed(2)),
+        ceilingHeight: Number(Math.max(2.8, floorH - 0.2).toFixed(2)),
+      });
+    }
+    const labels = ['Térreo', '2º Andar / Mezanino', '3º Andar / Cobertura'];
+    for (let i = 0; i < count; i += 1) {
+      stack.push({
+        level: i,
+        name: labels[i] ?? `Piso L${i}`,
+        elevationY: Number((i * floorH).toFixed(2)),
+        ceilingHeight: floorH,
+      });
+    }
+    return stack;
+  };
+
+  const handleFloorStackChange = (nextCount: number, nextBasement: boolean) => {
+    const floorH = blueprint.envelope.height;
+    const nextFloors = rebuildFloorStack(nextCount, nextBasement, floorH);
+    const validLevels = new Set(nextFloors.map((f) => f.level));
+    const elevationByLevel = new Map(nextFloors.map((f) => [f.level, f.elevationY]));
+
+    onUpdateBlueprint({
+      ...blueprint,
+      floors: nextFloors,
+      walls: blueprint.walls.filter((w) => validLevels.has(w.floorLevel ?? 0)),
+      zones: blueprint.zones.filter((z) => validLevels.has(z.floorLevel ?? 0)),
+      assets: blueprint.assets
+        .filter((a) => validLevels.has(a.floorLevel ?? 0))
+        .map((a) => ({
+          ...a,
+          position: {
+            ...a.position,
+            y: elevationByLevel.get(a.floorLevel ?? 0) ?? a.position.y,
+          },
+        })),
+    });
+  };
+
   const handleEnvelopeChange = (axis: 'width' | 'depth' | 'height', value: number) => {
     const clamped =
       axis === 'height'
@@ -68,6 +125,12 @@ export function DirectorPanel({
         : Math.max(4, Math.min(40, value));
     const prev = blueprint.envelope[axis] || 1;
     const ratio = clamped / prev;
+
+    const nextFloors =
+      axis === 'height'
+        ? rebuildFloorStack(aboveGroundCount, hasBasement, clamped)
+        : currentFloors;
+    const elevMap = new Map(nextFloors.map((f) => [f.level, f.elevationY]));
 
     const nextWalls = blueprint.walls.map((w) => ({
       ...w,
@@ -90,7 +153,10 @@ export function DirectorPanel({
       ...a,
       position: {
         x: axis === 'width' ? Number((a.position.x * ratio).toFixed(2)) : a.position.x,
-        y: a.position.y,
+        y:
+          axis === 'height'
+            ? elevMap.get(a.floorLevel ?? 0) ?? a.position.y
+            : a.position.y,
         z: axis === 'depth' ? Number((a.position.z * ratio).toFixed(2)) : a.position.z,
       },
     }));
@@ -98,6 +164,7 @@ export function DirectorPanel({
     onUpdateBlueprint({
       ...blueprint,
       envelope: { ...blueprint.envelope, [axis]: clamped },
+      floors: nextFloors,
       walls: nextWalls,
       zones: nextZones,
       assets: nextAssets,
@@ -115,6 +182,8 @@ export function DirectorPanel({
         anchorWidthMeters: blueprint.envelope.width,
         anchorDepthMeters: blueprint.envelope.depth,
         ceilingHeightMeters: blueprint.envelope.height,
+        floorCount: aboveGroundCount,
+        includeBasement: hasBasement,
         notes,
         slotAFloorplanDataUrl: slotAImage ?? undefined,
         slotBMoodDataUrl: slotBImage ?? undefined,
@@ -125,6 +194,7 @@ export function DirectorPanel({
         ...blueprint,
         loreSummary: result.loreSummary || blueprint.loreSummary,
         palette: result.palette || blueprint.palette,
+        floors: result.floors && result.floors.length > 0 ? result.floors : currentFloors,
         walls: result.walls.length > 0 ? result.walls : blueprint.walls,
         zones: result.zones.length > 0 ? result.zones : blueprint.zones,
         assets: result.assets.length > 0 ? result.assets : blueprint.assets,
@@ -330,6 +400,55 @@ export function DirectorPanel({
           </label>
         </div>
 
+        {/* Multi-Level Floor Stack Controls */}
+        <div className="space-y-2 pt-2 border-t border-white/8">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-[#C5CBD6]">Levels / Pavimentos</span>
+            <span className="text-[11px] font-mono-tabular text-[#8D96A6]">
+              {currentFloors.length} {currentFloors.length === 1 ? 'level' : 'levels'}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([1, 2, 3] as const).map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                onClick={() => handleFloorStackChange(cnt, hasBasement)}
+                className={`px-2 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                  aboveGroundCount === cnt
+                    ? 'bg-[#E89B3C] text-[#0B0D11]'
+                    : 'bg-[#191E28] text-[#C5CBD6] hover:bg-[#222938]'
+                }`}
+              >
+                {cnt === 1 ? '1 Floor' : `${cnt} Floors`}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex items-center justify-between text-xs text-[#C5CBD6] cursor-pointer">
+            <span>Include Basement (Z=-1)</span>
+            <input
+              type="checkbox"
+              checked={hasBasement}
+              onChange={(e) => handleFloorStackChange(aboveGroundCount, e.target.checked)}
+              className="h-4 w-4 accent-[#E89B3C]"
+            />
+          </label>
+
+          {currentFloors.length > 1 && (
+            <div className="rounded border border-white/8 bg-[#0B0D11] px-2.5 py-1.5 space-y-0.5 text-[11px] font-mono-tabular text-[#9BA3B0]">
+              {currentFloors.map((fl) => (
+                <div key={fl.level} className="flex items-center justify-between">
+                  <span className="text-[#C5CBD6]">
+                    {fl.level < 0 ? `Z${fl.level}` : `L${fl.level}`} · {fl.name}
+                  </span>
+                  <span>Y={fl.elevationY.toFixed(1)}m</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <label className="flex items-center justify-between pt-1 text-xs text-[#C5CBD6] cursor-pointer">
           <span className="flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-[#9BA3B0]" />
@@ -426,10 +545,10 @@ export function DirectorPanel({
         </div>
 
         <textarea
-          rows={2}
+          rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Optional architectural direction (e.g. add recessed ticket booth, side alley door, drainage grate)..."
+          placeholder="Descreva o cenário (ex.: Bar de dois andares com mezanino, escada interna, balcão neon e estacionamento de motos na lateral)..."
           className="w-full rounded-md border border-white/10 bg-[#0B0D11] px-2.5 py-2 text-xs text-white placeholder:text-[#667085] focus:border-[#E89B3C] focus:outline-none"
         />
 

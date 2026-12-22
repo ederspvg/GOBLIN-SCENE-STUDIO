@@ -102,6 +102,7 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [transformMode, setTransformMode] = useState<TransformMode>('translate');
   const [gridSnap, setGridSnap] = useState(true);
+  const [activeFloorFilter, setActiveFloorFilter] = useState<number | 'all'>('all');
 
   const [slotAImage, setSlotAImage] = useState<string | null>(null);
   const [slotBImage, setSlotBImage] = useState<string | null>(null);
@@ -155,6 +156,7 @@ export default function App() {
     const nextBp = createBlueprintFromLocation(loc);
     setBlueprint(nextBp);
     setSelectedAssetId(null);
+    setActiveFloorFilter('all');
     setBlueprintSvg(null);
     setLightingPresetId(loc.defaultLighting);
     setShader({
@@ -204,9 +206,12 @@ export default function App() {
   const handleSnapAssetGround = useCallback((assetId: string) => {
     setBlueprint((prev) => ({
       ...prev,
-      assets: prev.assets.map((a) =>
-        a.id === assetId ? { ...a, position: { ...a.position, y: 0 } } : a,
-      ),
+      assets: prev.assets.map((a) => {
+        if (a.id !== assetId) return a;
+        const floorLvl = a.floorLevel ?? 0;
+        const targetY = prev.floors?.find((f) => f.level === floorLvl)?.elevationY ?? 0;
+        return { ...a, position: { ...a.position, y: targetY } };
+      }),
     }));
   }, []);
 
@@ -240,6 +245,13 @@ export default function App() {
 
   const activePreset = TAPERA_LIGHTING_PRESETS[lightingPresetId];
   const selectedAsset = blueprint.assets.find((a) => a.id === selectedAssetId) ?? null;
+  const sortedFloors =
+    blueprint.floors && blueprint.floors.length > 0
+      ? [...blueprint.floors].sort((a, b) => a.level - b.level)
+      : [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: blueprint.envelope.height }];
+  const activeEditFloorLevel = activeFloorFilter === 'all' ? 0 : activeFloorFilter;
+  const activeEditFloorElevationY =
+    sortedFloors.find((f) => f.level === activeEditFloorLevel)?.elevationY ?? 0;
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0B0D11] text-[#E6E8EC]">
@@ -321,6 +333,8 @@ export default function App() {
               <AssetsPanel
                 blueprint={blueprint}
                 selectedAssetId={selectedAssetId}
+                activeFloorLevel={activeEditFloorLevel}
+                activeFloorElevationY={activeEditFloorElevationY}
                 onSelectAsset={setSelectedAssetId}
                 onAddAsset={handleAddAsset}
                 onRemoveAsset={handleRemoveAsset}
@@ -383,6 +397,7 @@ export default function App() {
             selectedAssetId={selectedAssetId}
             transformMode={transformMode}
             gridSnap={gridSnap}
+            activeFloorFilter={activeFloorFilter}
             onSelectAsset={setSelectedAssetId}
             onUpdateAssetTransform={handleUpdateAssetTransform}
           />
@@ -398,6 +413,12 @@ export default function App() {
               <span>
                 {blueprint.envelope.width}×{blueprint.envelope.depth}×{blueprint.envelope.height}m
               </span>
+              {sortedFloors.length > 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#E89B3C]">{sortedFloors.length} floors</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>{blueprint.framing}</span>
             </div>
@@ -514,6 +535,41 @@ export default function App() {
               <Box className="w-3.5 h-3.5" />
               -col
             </button>
+
+            {/* Floor Slicer (visible whenever scene has 2+ levels) */}
+            {sortedFloors.length > 1 && (
+              <>
+                <div className="h-4 w-px bg-white/10 mx-0.5" />
+                <div className="flex items-center gap-0.5" title="Slice viewport up to selected floor">
+                  <button
+                    type="button"
+                    onClick={() => setActiveFloorFilter('all')}
+                    className={`rounded px-1.5 py-1 text-[11px] font-mono-tabular font-medium transition-colors whitespace-nowrap ${
+                      activeFloorFilter === 'all'
+                        ? 'bg-[#E89B3C] text-[#0B0D11]'
+                        : 'text-[#9BA3B0] hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {sortedFloors.map((fl) => (
+                    <button
+                      key={fl.level}
+                      type="button"
+                      title={`${fl.name} (Y=${fl.elevationY.toFixed(1)}m)`}
+                      onClick={() => setActiveFloorFilter(fl.level)}
+                      className={`rounded px-1.5 py-1 text-[11px] font-mono-tabular font-medium transition-colors whitespace-nowrap ${
+                        activeFloorFilter === fl.level
+                          ? 'bg-[#E89B3C] text-[#0B0D11]'
+                          : 'text-[#9BA3B0] hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {fl.level < 0 ? `Z${fl.level}` : `L${fl.level}`}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
 
             <div className="h-4 w-px bg-white/10 mx-0.5" />
 

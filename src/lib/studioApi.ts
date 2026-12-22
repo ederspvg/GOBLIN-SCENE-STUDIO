@@ -3,6 +3,7 @@ import type {
   BlenderKitProxyItem,
   ExportJobRequest,
   ExportJobStatus,
+  FloorLevelSpec,
   GeneratedTextureSet,
   PlacedAsset,
   PolyHavenAssetItem,
@@ -61,6 +62,7 @@ export interface AgentKitResponse {
 }
 
 export interface FloorplanApiResult {
+  floors: FloorLevelSpec[];
   walls: WallSegment[];
   zones: ZoneArea[];
   assets: PlacedAsset[];
@@ -86,6 +88,8 @@ export async function requestFloorplanAnalysis(payload: {
   anchorWidthMeters: number;
   anchorDepthMeters: number;
   ceilingHeightMeters: number;
+  floorCount?: number;
+  includeBasement?: boolean;
   notes?: string;
   slotAFloorplanDataUrl?: string;
   slotBMoodDataUrl?: string;

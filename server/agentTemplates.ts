@@ -25,18 +25,20 @@ export GOBLIN_API_TOKEN="<your-32+-char-token>"
 python3 tools/goblin_studio_client.py locations
 \`\`\`
 
-2. Generate a Godot 4.8 scenario package & extract directly into UUH-TAPERA root:
+2. Generate a multi-level Godot 4.8 scenario package & extract directly into UUH-TAPERA root:
 \`\`\`bash
 python3 tools/goblin_studio_client.py generate \\
-  --mapa-id LOC_SW_RODOVIARIA \\
-  --scene-id rodoviaria_saguao \\
+  --mapa-id LOC_SW_BARES \\
+  --scene-id bar_motos_2andares \\
   --kit z01_osasco_neon \\
   --scope full_location \\
   --framing mixed \\
+  --floors 2 \\
+  --prompt "Bar de dois andares com mezanino, escada interna e estacionamento de motos na lateral" \\
   --unzip-dir .
 \`\`\`
 
-3. Read only \`data/cenas/<scene_id>/CENA.MD\` to place doors, lights, triggers, and \`uuh_noir\` materials.
+3. Read only \`data/cenas/<scene_id>/CENA.MD\` to place doors, lights, triggers, stairs, and \`uuh_noir\` materials.
 `;
 }
 
@@ -113,9 +115,12 @@ def main():
     gen.add_argument("--kit", default="z01_osasco_neon")
     gen.add_argument("--scope", default="full_location", choices=["full_location", "sub_area", "kit_module", "textures_only"])
     gen.add_argument("--framing", default="mixed", choices=["exterior", "interior", "mixed"])
-    gen.add_argument("--width", type=float, default=14.0)
+    gen.add_argument("--width", type=float, default=16.0)
     gen.add_argument("--depth", type=float, default=12.0)
-    gen.add_argument("--height", type=float, default=4.2)
+    gen.add_argument("--height", type=float, default=3.6)
+    gen.add_argument("--floors", type=int, default=None, choices=[1, 2, 3], help="Number of above-ground floors (1-3)")
+    gen.add_argument("--basement", action="store_true", help="Include underground sublevel Z=-1")
+    gen.add_argument("--prompt", default="", help="Optional architectural prompt for AI multi-level floorplan")
     gen.add_argument("--unzip-dir", default="", help="Optional target root directory to extract package")
 
     st = sub.add_parser("status", help="Fetch job status by job_id")
@@ -130,18 +135,21 @@ def main():
     elif args.cmd == "status":
         print(json.dumps(api_request("GET", f"/api/v1/jobs/{args.job_id}"), indent=2))
     elif args.cmd == "generate":
-        job = api_request(
-            "POST",
-            "/api/v1/jobs",
-            {
-                "mapa_id": args.mapa_id,
-                "scene_id": args.scene_id,
-                "kit": args.kit,
-                "scope": args.scope,
-                "framing": args.framing,
-                "envelope": {"width": args.width, "depth": args.depth, "height": args.height},
-            },
-        )
+        payload = {
+            "mapa_id": args.mapa_id,
+            "scene_id": args.scene_id,
+            "kit": args.kit,
+            "scope": args.scope,
+            "framing": args.framing,
+            "envelope": {"width": args.width, "depth": args.depth, "height": args.height},
+        }
+        if args.floors is not None:
+            payload["floor_count"] = args.floors
+        if args.basement:
+            payload["include_basement"] = True
+        if args.prompt:
+            payload["prompt"] = args.prompt
+        job = api_request("POST", "/api/v1/jobs", payload)
         print(json.dumps(job, indent=2))
         if args.unzip_dir and job.get("jobId"):
             zip_bytes = api_request("GET", f"/api/v1/jobs/{job['jobId']}/download", expect_bytes=True)

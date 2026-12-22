@@ -1,5 +1,6 @@
 import type {
   CanonicalLocation,
+  FloorLevelSpec,
   LightingPresetId,
   PlacedAsset,
   SceneBlueprint,
@@ -106,6 +107,7 @@ interface LocationSeed {
   wallMat: WallSegment['material'];
   floorMat: ZoneArea['floorMaterial'];
   palette: SceneBlueprint['palette'];
+  starterFloors?: FloorLevelSpec[];
   customWalls?: WallSegment[];
   customZones?: ZoneArea[];
   customAssets?: PlacedAsset[];
@@ -177,18 +179,57 @@ const SEEDS: LocationSeed[] = [
     mapaId: 'LOC_SW_BARES',
     zone: 'Z01',
     zoneLabel: 'Z01 · Osasco Neon',
-    name: 'Rua dos Bares',
+    name: 'Rua dos Bares (Sobrado 2 Andares & Estacionamento)',
     kitDefault: 'z01_osasco_neon',
     defaultScope: 'full_location',
     defaultFraming: 'mixed',
     defaultLighting: 'z01_osasco_neon',
-    envelope: { width: 16, depth: 12, height: 4.2 },
-    lore: 'Trecho boêmio de bares de esquina, letreiros de neon falhando, calçada molhada cheia de garrafas e beco lateral estreito.',
-    structureNotes: ['Balcão de boteco com azulejo antigo', 'Letreiros neon suspensos', 'Beco lateral de serviço'],
+    envelope: { width: 18, depth: 13, height: 3.6 },
+    starterFloors: [
+      { level: 0, name: 'Térreo · Bar & Estacionamento', elevationY: 0, ceilingHeight: 3.6 },
+      { level: 1, name: '2º Andar · Mezanino & Bilhar', elevationY: 3.6, ceilingHeight: 3.4 },
+    ],
+    lore: 'Bar de esquina de dois andares com neon âmbar/magenta refletido na calçada molhada, mezanino superior com guarda-corpo e estacionamento lateral de motos ao ar livre.',
+    structureNotes: [
+      'Térreo: balcão de boteco, escada interna e acesso lateral',
+      '2º Andar: mezanino superior com sacada voltada para o pátio',
+      'Área externa: estacionamento de motos molhado de chuva',
+    ],
     undergroundLinks: [],
     wallMat: 'brick',
     floorMat: 'wet_asphalt',
     palette: { primary: '#3d2d34', secondary: '#52403a', accent: '#e89b3c', shadow: '#15121d', fog: '#101524' },
+    customWalls: [
+      // Level 0 Bar (left building footprint x: -9..2)
+      { id: 'bar_l0_n', label: 'Bar North Wall L0', floorLevel: 0, x1: -9, z1: -6.5, x2: 2, z2: -6.5, height: 3.6, thickness: 0.28, material: 'brick', hasWindow: true, windowOffset: 0.45, windowWidth: 2.2, windowSill: 1.1, windowHeight: 1.3 },
+      { id: 'bar_l0_w', label: 'Bar West Wall L0', floorLevel: 0, x1: -9, z1: -6.5, x2: -9, z2: 4.5, height: 3.6, thickness: 0.28, material: 'brick', hasWindow: true, windowOffset: 0.5, windowWidth: 2.4, windowSill: 1.0, windowHeight: 1.4 },
+      { id: 'bar_l0_e', label: 'Bar East Facade (Parking Side)', floorLevel: 0, x1: 2, z1: -6.5, x2: 2, z2: 4.5, height: 3.6, thickness: 0.28, material: 'brick', hasDoor: true, doorOffset: 0.68, doorWidth: 1.5, doorHeight: 2.4 },
+      { id: 'bar_l0_s', label: 'Bar Front Entrance', floorLevel: 0, x1: -9, z1: 4.5, x2: 2, z2: 4.5, height: 3.6, thickness: 0.28, material: 'concrete', hasDoor: true, doorOffset: 0.45, doorWidth: 2.2, doorHeight: 2.5 },
+      // Level 1 Upper Floor (above x: -9..2 only, leaving x: 2..9 open-air motorcycle parking!)
+      { id: 'bar_l1_n', label: 'Upper Lounge North Wall L1', floorLevel: 1, x1: -9, z1: -6.5, x2: 2, z2: -6.5, height: 3.4, thickness: 0.26, material: 'plaster', hasWindow: true, windowOffset: 0.5, windowWidth: 2.8, windowSill: 1.0, windowHeight: 1.4 },
+      { id: 'bar_l1_w', label: 'Upper Lounge West Wall L1', floorLevel: 1, x1: -9, z1: -6.5, x2: -9, z2: 4.5, height: 3.4, thickness: 0.26, material: 'plaster', hasWindow: true, windowOffset: 0.5, windowWidth: 2.2, windowSill: 1.0, windowHeight: 1.4 },
+      { id: 'bar_l1_e', label: 'Upper Lounge Balcony Wall L1', floorLevel: 1, x1: 2, z1: -6.5, x2: 2, z2: 0.5, height: 3.4, thickness: 0.26, material: 'brick', hasDoor: true, doorOffset: 0.65, doorWidth: 1.3, doorHeight: 2.3 },
+    ],
+    customZones: [
+      { id: 'zone_bar_l0', name: 'Salão Bar (Térreo)', floorLevel: 0, x: -3.5, z: -1, width: 11, depth: 11, floorMaterial: 'cracked_tile', isOutdoor: false },
+      { id: 'zone_moto_parking', name: 'Estacionamento de Motos', floorLevel: 0, x: 5.5, z: -0.5, width: 6.8, depth: 11.8, floorMaterial: 'wet_asphalt', isOutdoor: true },
+      { id: 'zone_bar_l1', name: '2º Andar · Mezanino & Sacada', floorLevel: 1, x: -3.5, z: -1, width: 11, depth: 11, floorMaterial: 'rotten_wood', isOutdoor: false },
+    ],
+    customAssets: [
+      { id: 'bar_counter_l0', name: 'Balcão Principal Boteco', archetype: 'bar_counter', floorLevel: 0, position: { x: -5.2, y: 0, z: -3.4 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 4.4, y: 1.15, z: 1.2 }, color: '#694132', source: 'canonical', socketType: 'trigger' },
+      { id: 'bar_stairs_01', name: 'Escada para 2º Andar', archetype: 'stairs', floorLevel: 0, position: { x: 0.2, y: 0, z: -3.2 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 1.4, y: 3.6, z: 4.0 }, color: '#4f3c32', source: 'canonical', socketType: 'door' },
+      { id: 'bar_neon_front', name: 'Letreiro Neon Bar 24h', archetype: 'neon_sign', floorLevel: 0, position: { x: -3.5, y: 3.2, z: 4.75 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 4.4, y: 0.85, z: 0.24 }, color: '#e94f8a', source: 'canonical', socketType: 'light' },
+      { id: 'moto_parking_bay', name: 'Vagas Estacionamento Motos', archetype: 'parking_bay', floorLevel: 0, position: { x: 5.6, y: 0, z: -1.2 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 5.2, y: 0.08, z: 7.4 }, color: '#e89b3c', source: 'canonical', socketType: 'prop' },
+      { id: 'moto_01', name: 'Moto Noir #01', archetype: 'motorcycle', floorLevel: 0, position: { x: 5.2, y: 0, z: -2.8 }, rotation: { x: 0, y: -1.45, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 0.85, y: 1.15, z: 2.1 }, color: '#2b394a', source: 'canonical', socketType: 'prop' },
+      { id: 'moto_02', name: 'Moto Noir #02', archetype: 'motorcycle', floorLevel: 0, position: { x: 5.3, y: 0, z: -0.6 }, rotation: { x: 0, y: -1.62, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 0.85, y: 1.15, z: 2.1 }, color: '#6e3232', source: 'canonical', socketType: 'prop' },
+      { id: 'moto_03', name: 'Moto Noir #03', archetype: 'motorcycle', floorLevel: 0, position: { x: 5.1, y: 0, z: 1.6 }, rotation: { x: 0, y: -1.5, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 0.85, y: 1.15, z: 2.1 }, color: '#3b4a3e', source: 'canonical', socketType: 'prop' },
+      { id: 'bar_lamp_park', name: 'Poste Sódio Estacionamento', archetype: 'lamp_post', floorLevel: 0, position: { x: 7.8, y: 0, z: 3.8 }, rotation: { x: 0, y: Math.PI, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 0.5, y: 4.5, z: 0.5 }, color: '#ffaa44', source: 'canonical', socketType: 'light' },
+      // Level 1 (2nd floor) assets at Y = 3.6
+      { id: 'bar_l1_railing_s', name: 'Guarda-Corpo Sacada Sul', archetype: 'balcony_railing', floorLevel: 1, position: { x: -3.5, y: 3.6, z: 4.35 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 10.6, y: 1.05, z: 0.14 }, color: '#2c323d', source: 'canonical', socketType: 'prop' },
+      { id: 'bar_l1_railing_e', name: 'Guarda-Corpo Vista Motos', archetype: 'balcony_railing', floorLevel: 1, position: { x: 1.9, y: 3.6, z: 2.4 }, rotation: { x: 0, y: Math.PI / 2, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 3.8, y: 1.05, z: 0.14 }, color: '#2c323d', source: 'canonical', socketType: 'prop' },
+      { id: 'bar_l1_counter', name: 'Bar Superior VIP', archetype: 'snack_counter', floorLevel: 1, position: { x: -5.4, y: 3.6, z: -3.6 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 3.6, y: 1.1, z: 1.0 }, color: '#5c3c36', source: 'canonical', socketType: 'prop' },
+      { id: 'bar_l1_bench', name: 'Sofá Mezanino', archetype: 'bench', floorLevel: 1, position: { x: -3.5, y: 3.6, z: 1.8 }, rotation: { x: 0, y: Math.PI, z: 0 }, scale: { x: 1, y: 1, z: 1 }, dimensions: { x: 2.6, y: 0.85, z: 0.75 }, color: '#543538', source: 'canonical', socketType: 'prop' },
+    ],
   },
   {
     mapaId: 'LOC_SW_LANHOUSE',
@@ -700,6 +741,7 @@ export const CANONICAL_LOCATIONS: CanonicalLocation[] = SEEDS.map((seed) => ({
   defaultFraming: seed.defaultFraming,
   defaultLighting: seed.defaultLighting,
   envelope: seed.envelope,
+  starterFloors: seed.starterFloors,
   lore: seed.lore,
   structureNotes: seed.structureNotes,
   undergroundLinks: seed.undergroundLinks,
@@ -766,11 +808,28 @@ export function createBlueprintFromLocation(
     depth: Number((z.depth * scaleZ).toFixed(2)),
   }));
 
+  const floors: FloorLevelSpec[] =
+    loc.starterFloors && loc.starterFloors.length > 0
+      ? loc.starterFloors.map((f) => ({
+          ...f,
+          elevationY: Number((f.elevationY * scaleY).toFixed(2)),
+          ceilingHeight: Number(Math.max(2.4, f.ceilingHeight * scaleY).toFixed(2)),
+        }))
+      : [
+          {
+            level: 0,
+            name: 'Térreo',
+            elevationY: 0,
+            ceilingHeight: envelope.height,
+          },
+        ];
+
   const assets = loc.starterAssets.map((a) => ({
     ...a,
+    floorLevel: a.floorLevel ?? 0,
     position: {
       x: Number((a.position.x * scaleX).toFixed(2)),
-      y: a.position.y,
+      y: Number((a.position.y * scaleY).toFixed(2)),
       z: Number((a.position.z * scaleZ).toFixed(2)),
     },
     rotation: { ...a.rotation },
@@ -788,6 +847,7 @@ export function createBlueprintFromLocation(
     scope: overrides?.scope ?? loc.defaultScope,
     framing: overrides?.framing ?? loc.defaultFraming,
     envelope,
+    floors,
     loreSummary: loc.lore,
     undergroundLinks: [...loc.undergroundLinks],
     walls,

@@ -22,9 +22,17 @@ export interface Vec3 {
   z: number;
 }
 
+export interface FloorLevelSpec {
+  level: number; // -2, -1 (basement/sublevel), 0 (ground), 1 (2nd floor/mezzanine), 2 (3rd floor)
+  name: string;
+  elevationY: number; // floor surface Y in meters
+  ceilingHeight: number; // height of this floor in meters
+}
+
 export interface WallSegment {
   id: string;
   label: string;
+  floorLevel?: number; // defaults to 0
   x1: number;
   z1: number;
   x2: number;
@@ -46,11 +54,13 @@ export interface WallSegment {
 export interface ZoneArea {
   id: string;
   name: string;
+  floorLevel?: number; // defaults to 0
   x: number;
   z: number;
   width: number;
   depth: number;
   floorMaterial: 'wet_asphalt' | 'cracked_tile' | 'rotten_wood' | 'concrete' | 'brick_cobble' | 'metal_grate';
+  isOutdoor?: boolean;
 }
 
 export type PropArchetype =
@@ -72,6 +82,10 @@ export type PropArchetype =
   | 'tombstone'
   | 'bunker_hatch'
   | 'bar_counter'
+  | 'stairs'
+  | 'motorcycle'
+  | 'parking_bay'
+  | 'balcony_railing'
   | 'polyhaven_model'
   | 'blenderkit_proxy';
 
@@ -79,6 +93,7 @@ export interface PlacedAsset {
   id: string;
   name: string;
   archetype: PropArchetype;
+  floorLevel?: number; // defaults to 0
   position: Vec3;
   rotation: Vec3; // radians
   scale: Vec3;
@@ -96,7 +111,7 @@ export interface PlacedAsset {
 export interface SceneEnvelope {
   width: number;  // X meters
   depth: number;  // Z meters
-  height: number; // Y meters
+  height: number; // Y meters (single-floor height or total height)
 }
 
 export interface SceneBlueprint {
@@ -109,6 +124,7 @@ export interface SceneBlueprint {
   scope: SceneScope;
   framing: SceneFraming;
   envelope: SceneEnvelope;
+  floors: FloorLevelSpec[];
   loreSummary: string;
   undergroundLinks: string[];
   walls: WallSegment[];
@@ -134,6 +150,7 @@ export interface CanonicalLocation {
   defaultFraming: SceneFraming;
   defaultLighting: LightingPresetId;
   envelope: SceneEnvelope;
+  starterFloors?: FloorLevelSpec[];
   lore: string;
   structureNotes: string[];
   undergroundLinks: string[];

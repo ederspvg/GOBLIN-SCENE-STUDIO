@@ -42,6 +42,7 @@ interface SceneViewport3DProps {
   selectedAssetId: string | null;
   transformMode: TransformMode;
   gridSnap: boolean;
+  activeFloorFilter: number | 'all';
   onSelectAsset: (assetId: string | null) => void;
   onUpdateAssetTransform: (
     assetId: string,
@@ -97,6 +98,7 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
       selectedAssetId,
       transformMode,
       gridSnap,
+      activeFloorFilter,
       onSelectAsset,
       onUpdateAssetTransform,
     },
@@ -131,6 +133,9 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
 
     const selectedAssetIdRef = useRef<string | null>(selectedAssetId);
     selectedAssetIdRef.current = selectedAssetId;
+
+    const floorsRef = useRef(blueprint.floors);
+    floorsRef.current = blueprint.floors;
 
     // 1. Initialize WebGLRenderer & core Three.js scene ONCE
     useEffect(() => {
@@ -303,11 +308,14 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
           const obj = transform.object;
           const aid = obj.userData?.assetId as string | undefined;
           if (aid) {
+            const floorLvl = Number(obj.userData?.floorLevel ?? 0);
+            const floorSpec = floorsRef.current?.find((f) => f.level === floorLvl);
+            const minFloorY = floorSpec ? floorSpec.elevationY : -6;
             callbacksRef.current.onUpdateAssetTransform(
               aid,
               {
                 x: Number(obj.position.x.toFixed(2)),
-                y: Number(Math.max(0, obj.position.y).toFixed(2)),
+                y: Number(Math.max(minFloorY, obj.position.y).toFixed(2)),
                 z: Number(obj.position.z.toFixed(2)),
               },
               {
@@ -524,20 +532,25 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
         useNoirShader,
         showCollisions,
         textures: applyTextureToScene ? eng.loadedTextures : {},
+        activeFloorFilter,
       });
       eng.archContainer.add(arch);
 
       const outlineMat = createNoirOutlineMaterial(shader, preset);
 
-      blueprint.assets.forEach((asset: PlacedAsset) => {
-        const group = buildCompositePropGroup(asset, {
-          useNoirShader,
-          shader,
-          preset,
-          outlineMat,
-        });
-        eng.propsContainer.add(group);
-        eng.assetObjectMap.set(asset.id, group);
+      blueprint.assets
+        .filter((asset: PlacedAsset) =>
+          activeFloorFilter === 'all' ? true : (asset.floorLevel ?? 0) <= activeFloorFilter,
+        )
+        .forEach((asset: PlacedAsset) => {
+          const group = buildCompositePropGroup(asset, {
+            useNoirShader,
+            shader,
+            preset,
+            outlineMat,
+          });
+          eng.propsContainer.add(group);
+          eng.assetObjectMap.set(asset.id, group);
 
         // If Poly Haven 1K glTF asset, asynchronously load real 3D model via sanitized proxy & ground at Y=0
         if (asset.source === 'polyhaven' && asset.assetId) {
@@ -593,7 +606,7 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
 
       eng.requestRender();
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [blueprint, useNoirShader, showCollisions, applyTextureToScene]);
+    }, [blueprint, useNoirShader, showCollisions, applyTextureToScene, activeFloorFilter]);
 
     // 4. Live fast uniform update for uuh_noir shader sliders & Tapera lighting presets (zero rebuild!)
     useEffect(() => {
@@ -679,10 +692,12 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
         if (!eng || !selectedAssetIdRef.current) return;
         const obj = eng.assetObjectMap.get(selectedAssetIdRef.current);
         if (!obj) return;
-        obj.position.y = 0;
+        const floorLvl = Number(obj.userData?.floorLevel ?? 0);
+        const targetY = floorsRef.current?.find((f) => f.level === floorLvl)?.elevationY ?? 0;
+        obj.position.y = targetY;
         callbacksRef.current.onUpdateAssetTransform(
           selectedAssetIdRef.current,
-          { x: Number(obj.position.x.toFixed(2)), y: 0, z: Number(obj.position.z.toFixed(2)) },
+          { x: Number(obj.position.x.toFixed(2)), y: targetY, z: Number(obj.position.z.toFixed(2)) },
           { x: Number(obj.rotation.x.toFixed(3)), y: Number(obj.rotation.y.toFixed(3)), z: Number(obj.rotation.z.toFixed(3)) },
           { x: Number(obj.scale.x.toFixed(2)), y: Number(obj.scale.y.toFixed(2)), z: Number(obj.scale.z.toFixed(2)) },
         );

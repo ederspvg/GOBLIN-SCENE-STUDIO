@@ -25,6 +25,8 @@ import {
 interface AssetsPanelProps {
   blueprint: SceneBlueprint;
   selectedAssetId: string | null;
+  activeFloorLevel: number;
+  activeFloorElevationY: number;
   onSelectAsset: (id: string | null) => void;
   onAddAsset: (asset: PlacedAsset) => void;
   onRemoveAsset: (id: string) => void;
@@ -36,6 +38,8 @@ type AssetSubTab = 'polyhaven' | 'extensions' | 'blenderkit' | 'scene_list';
 export function AssetsPanel({
   blueprint,
   selectedAssetId,
+  activeFloorLevel,
+  activeFloorElevationY,
   onSelectAsset,
   onAddAsset,
   onRemoveAsset,
@@ -80,7 +84,8 @@ export function AssetsPanel({
       id: `ph_${item.id.replace(/[^a-z0-9_]/gi, '').slice(0, 18)}_${Date.now().toString(36).slice(-3)}`,
       name: item.name,
       archetype: 'polyhaven_model',
-      position: { x: jitterX, y: 0, z: jitterZ },
+      floorLevel: activeFloorLevel,
+      position: { x: jitterX, y: activeFloorElevationY, z: jitterZ },
       rotation: { x: 0, y: 0, z: 0 },
       scale: { x: 1, y: 1, z: 1 },
       dimensions: { x: 1.2, y: 1.2, z: 1.2 },
@@ -104,7 +109,8 @@ export function AssetsPanel({
       id: `bk_${proxy.assetId.slice(0, 18)}_${Date.now().toString(36).slice(-3)}`,
       name: proxy.name,
       archetype: 'blenderkit_proxy',
-      position: { x: jitterX, y: 0, z: jitterZ },
+      floorLevel: activeFloorLevel,
+      position: { x: jitterX, y: activeFloorElevationY, z: jitterZ },
       rotation: { x: 0, y: 0, z: 0 },
       scale: { x: 1, y: 1, z: 1 },
       dimensions: { ...proxy.dimensions },
@@ -326,7 +332,7 @@ export function AssetsPanel({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      title="Snap to Ground Y=0"
+                      title="Snap to Floor Elevation"
                       onClick={(e) => {
                         e.stopPropagation();
                         onSnapAssetGround(asset.id);
@@ -349,7 +355,7 @@ export function AssetsPanel({
                   </div>
                 </div>
                 <div className="mt-1 text-[11px] font-mono-tabular text-[#8D96A6]">
-                  ({asset.position.x.toFixed(1)}, {asset.position.y.toFixed(1)}, {asset.position.z.toFixed(1)}) · {asset.source}
+                  {(asset.floorLevel ?? 0) < 0 ? `Z${asset.floorLevel}` : `L${asset.floorLevel ?? 0}`} · ({asset.position.x.toFixed(1)}, {asset.position.y.toFixed(1)}, {asset.position.z.toFixed(1)}) · {asset.source}
                   {asset.needsLocalBlender ? ' · local proxy' : ''}
                 </div>
               </div>

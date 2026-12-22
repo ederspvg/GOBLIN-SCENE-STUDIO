@@ -94,12 +94,14 @@ function buildGodotSceneTscn(blueprint: SceneBlueprint): string {
   const glbPath = `res://assets/models/kits/${kit}/${sceneId}.glb`;
   const matPath = `res://assets/materials/cenarios/${kit}/mat_${sceneId}.tres`;
 
+  const floorsCount = blueprint.floors?.length || 1;
   const socketNodes = assets
     .filter((a) => a.socketType && a.socketType !== 'prop')
     .map((a, idx) => {
-      const nodeName = `Socket_${a.socketType}_${idx}_${a.id.replace(/[^a-zA-Z0-9_]/g, '')}`;
+      const nodeName = `Socket_L${a.floorLevel ?? 0}_${a.socketType}_${idx}_${a.id.replace(/[^a-zA-Z0-9_]/g, '')}`;
       return `[node name="${nodeName}" type="Marker3D" parent="Sockets"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, ${a.position.x.toFixed(3)}, ${a.position.y.toFixed(3)}, ${a.position.z.toFixed(3)})
+metadata/floor_level = ${a.floorLevel ?? 0}
 metadata/socket_type = "${a.socketType}"
 metadata/label = "${a.name.replace(/"/g, "'")}"
 `;
@@ -120,6 +122,7 @@ metadata/parent_mapa_id = "${parentMapaId ?? ''}"
 metadata/zone = "${blueprint.zone}"
 metadata/scope = "${blueprint.scope}"
 metadata/framing = "${blueprint.framing}"
+metadata/floors_count = ${floorsCount}
 metadata/renderer_target = "gl_compatibility"
 
 [node name="Geometry" parent="." instance=ExtResource("1_glb")]
@@ -220,6 +223,12 @@ function buildCompactManifest(blueprint: SceneBlueprint, lightingPreset: string)
     scope: blueprint.scope,
     framing: blueprint.framing,
     envelope_m: [blueprint.envelope.width, blueprint.envelope.depth, blueprint.envelope.height],
+    floors: (blueprint.floors ?? [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: blueprint.envelope.height }]).map((f) => ({
+      level: f.level,
+      name: f.name,
+      y: f.elevationY,
+      h: f.ceilingHeight,
+    })),
     lighting_preset: lightingPreset,
     godot_target: '4.8-gl_compatibility',
     prefab: `res://scenes/world/modules/${blueprint.kit}/${blueprint.sceneId}.tscn`,
@@ -239,12 +248,19 @@ function buildCenaMd(
   const glbRes = `res://assets/models/kits/${kit}/${sceneId}.glb`;
   const matRes = `res://assets/materials/cenarios/${kit}/mat_${sceneId}.tres`;
 
+  const floorsList = (blueprint.floors && blueprint.floors.length > 0
+    ? blueprint.floors
+    : [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: envelope.height }]
+  )
+    .map((f) => `- \`L${f.level}\` (${f.name}): elevation \`Y=${f.elevationY.toFixed(2)}m\`, ceiling \`${f.ceilingHeight.toFixed(2)}m\``)
+    .join('\n');
+
   const socketLines =
     assets.length > 0
       ? assets
           .map(
             (a) =>
-              `- \`${a.id}\` [${a.socketType ?? 'prop'}] "${a.name}" -> \`(${a.position.x.toFixed(2)}, ${a.position.y.toFixed(2)}, ${a.position.z.toFixed(2)})\` rotY=${a.rotation.y.toFixed(2)}rad${a.needsLocalBlender ? ` (PROXY: ${a.assetId})` : ''}`,
+              `- \`${a.id}\` [L${a.floorLevel ?? 0} · ${a.socketType ?? 'prop'}] "${a.name}" -> \`(${a.position.x.toFixed(2)}, ${a.position.y.toFixed(2)}, ${a.position.z.toFixed(2)})\` rotY=${a.rotation.y.toFixed(2)}rad${a.needsLocalBlender ? ` (PROXY: ${a.assetId})` : ''}`,
           )
           .join('\n')
       : '- No props placed.';
@@ -271,23 +287,26 @@ Never read or dump these files into LLM context (waste of tokens):
 - **Noir Material**: \`${matRes}\`
 - **mapa_id**: \`${mapaId}\`${parentMapaId ? ` (parent: \`${parentMapaId}\`)` : ''}
 - **Zone / Scope / Framing**: \`${blueprint.zone}\` / \`${blueprint.scope}\` / \`${blueprint.framing}\`
-- **Envelope (W × D × H)**: \`${envelope.width}m × ${envelope.depth}m × ${envelope.height}m\`
+- **Envelope (W × D × Floor H)**: \`${envelope.width}m × ${envelope.depth}m × ${envelope.height}m\`
 - **Lighting Preset**: \`${lightingPreset}\`
 
-## 3. Placement Sockets (x, y, z in meters, Y-up)
+## 3. Multi-Level Floor Stack
+${floorsList}
+
+## 4. Placement Sockets (x, y, z in meters, Y-up)
 ${socketLines}
 
-## 4. Underground / Transition Links
+## 5. Underground / Transition Links
 ${linksBlock}
 
-## 5. Cheap \`uuh_noir\` Shader Application (Godot 4.8)
+## 6. Cheap \`uuh_noir\` Shader Application (Godot 4.8)
 Assign \`${matRes}\` as \`material_override\` on imported \`MeshInstance3D\` children inside \`${prefabRes}\`.
 Calibrated uniforms:
 - \`shadow_color=${shader.shadowColor}\`, \`shadow_threshold=${shader.shadowThreshold.toFixed(2)}\`, \`shadow_smoothness=${shader.shadowSmoothness.toFixed(2)}\`
 - \`rim_color=${shader.rimColor}\`, \`rim_intensity=${shader.rimIntensity.toFixed(2)}\`, \`outline_width=${shader.outlineWidth.toFixed(4)}\`
 - \`roughness_multiplier=${shader.roughnessMultiplier.toFixed(2)}\`, \`specular_intensity=${shader.specularIntensity.toFixed(2)}\`
 
-## 6. Plan B Single-Command Blender 5.3 Rebuild (Optional)
+## 7. Plan B Single-Command Blender 5.3 Rebuild (Optional)
 \`\`\`bash
 blender -b --python-exit-code 1 -P tools/blender_jobs/build_${sceneId}.py
 \`\`\`

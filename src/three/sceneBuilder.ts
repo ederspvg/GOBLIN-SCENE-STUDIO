@@ -21,6 +21,7 @@ export interface BuildSceneOptions {
   useNoirShader: boolean;
   showCollisions: boolean;
   textures: SceneTextures;
+  activeFloorFilter: number | 'all';
 }
 
 function makeMaterial(
@@ -116,6 +117,7 @@ export function buildCompositePropGroup(
     selectable: true,
     assetId: asset.id,
     archetype: asset.archetype,
+    floorLevel: asset.floorLevel ?? 0,
   };
 
   const { x: w, y: h, z: d } = asset.dimensions;
@@ -339,6 +341,129 @@ export function buildCompositePropGroup(
       break;
     }
 
+    case 'stairs': {
+      // Stepped flight rising along -Z -> +Z from Y=0 to Y=h, with steel stringers & handrails
+      const steps = Math.max(8, Math.min(16, Math.round(h / 0.26)));
+      const stepH = h / steps;
+      const stepD = d / steps;
+      for (let i = 0; i < steps; i += 1) {
+        const y0 = i * stepH;
+        const zc = -d / 2 + stepD * (i + 0.5);
+        addGroundedBox(group, `tread_${i}`, w - 0.12, Math.max(0.08, stepH * 0.55), stepD + 0.03, 0, y0 + stepH * 0.45, zc, primaryMat, outline);
+        // Solid riser under lower steps for readable silhouette
+        addGroundedBox(group, `riser_${i}`, w - 0.16, stepH, 0.04, 0, y0, zc - stepD * 0.46, metalMat);
+      }
+      // Side stringers + vertical handrail posts & angled top rails
+      const slopeLen = Math.hypot(d, h);
+      const slopeAngle = Math.atan2(h, d);
+      [-w / 2 + 0.05, w / 2 - 0.05].forEach((sx, sideIdx) => {
+        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, slopeLen), metalMat);
+        stringer.position.set(sx, h / 2 - 0.06, 0);
+        stringer.rotation.x = -slopeAngle;
+        stringer.castShadow = true;
+        group.add(stringer);
+
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, slopeLen), metalMat);
+        rail.position.set(sx, h / 2 + 0.92, 0);
+        rail.rotation.x = -slopeAngle;
+        group.add(rail);
+
+        // 4 vertical balusters per side
+        for (let p = 0; p < 4; p += 1) {
+          const t = p / 3;
+          const pz = -d / 2 + t * d;
+          const py = t * h;
+          addGroundedBox(group, `post_${sideIdx}_${p}`, 0.05, 0.95, 0.05, sx, py, pz, metalMat);
+        }
+      });
+      break;
+    }
+
+    case 'motorcycle': {
+      // Noir street / cafe-racer motorcycle pivoted at bottom of tires (Y=0)
+      const tireMat = makeMaterial('#14171d', {
+        useNoirShader: opts.useNoirShader,
+        shader: opts.shader,
+        preset: opts.preset,
+        roughness: 0.9,
+        metalness: 0.05,
+      });
+      const wheelR = Math.min(0.32, h * 0.3);
+      const wheelW = Math.min(0.16, w * 0.22);
+      const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 14);
+      wheelGeo.rotateZ(Math.PI / 2);
+
+      const frontWheel = new THREE.Mesh(wheelGeo, tireMat);
+      frontWheel.name = 'front_wheel';
+      frontWheel.position.set(0, wheelR, d * 0.34);
+      frontWheel.castShadow = true;
+      if (outline) addOutlineClone(frontWheel, outline, true);
+      group.add(frontWheel);
+
+      const rearWheel = new THREE.Mesh(wheelGeo, tireMat);
+      rearWheel.name = 'rear_wheel';
+      rearWheel.position.set(0, wheelR, -d * 0.34);
+      rearWheel.castShadow = true;
+      if (outline) addOutlineClone(rearWheel, outline, true);
+      group.add(rearWheel);
+
+      // Engine block & chassis frame
+      addGroundedBox(group, 'engine', w * 0.44, h * 0.34, d * 0.36, 0, wheelR * 0.72, -d * 0.02, metalMat, outline);
+      // Fuel tank (accent color)
+      addGroundedBox(group, 'tank', w * 0.42, h * 0.22, d * 0.3, 0, wheelR * 1.55, d * 0.1, primaryMat, outline);
+      // Leather seat
+      addGroundedBox(group, 'seat', w * 0.36, h * 0.12, d * 0.34, 0, wheelR * 1.48, -d * 0.2, tireMat, outline);
+      // Front fork + handlebars
+      const fork = new THREE.Mesh(new THREE.BoxGeometry(0.14, h * 0.56, 0.09), metalMat);
+      fork.position.set(0, wheelR + h * 0.24, d * 0.27);
+      fork.rotation.x = -0.34;
+      group.add(fork);
+      addGroundedBox(group, 'handlebars', w * 0.86, 0.06, 0.08, 0, h * 0.84, d * 0.22, metalMat);
+      // Warm noir headlight & dual exhausts
+      addGroundedBox(group, 'headlight', 0.18, 0.16, 0.12, 0, h * 0.7, d * 0.38, glowMat);
+      addGroundedBox(group, 'exhaust_l', 0.07, 0.08, d * 0.44, -w * 0.26, wheelR * 0.85, -d * 0.22, metalMat);
+      addGroundedBox(group, 'exhaust_r', 0.07, 0.08, d * 0.44, w * 0.26, wheelR * 0.85, -d * 0.22, metalMat);
+      break;
+    }
+
+    case 'parking_bay': {
+      // Painted amber parking stall stripes + concrete wheel stops + metal sign post
+      const lineMat = makeMaterial(asset.color || '#e89b3c', {
+        useNoirShader: opts.useNoirShader,
+        shader: opts.shader,
+        preset: opts.preset,
+        roughness: 0.65,
+        metalness: 0.05,
+        emissive: 0.2,
+      });
+      const bayCount = Math.max(2, Math.min(5, Math.floor(w / 1.35)));
+      for (let i = 0; i <= bayCount; i += 1) {
+        const lx = -w / 2 + (i / bayCount) * w;
+        addGroundedBox(group, `stripe_${i}`, 0.09, 0.02, d, lx, 0.01, 0, lineMat);
+      }
+      // Rear curb wheel stop
+      addGroundedBox(group, 'curb_stop', w * 0.92, 0.13, 0.18, 0, 0, -d * 0.42, metalMat, outline);
+      // Moto parking sign post on side corner
+      addGroundedBox(group, 'sign_pole', 0.07, 1.9, 0.07, -w / 2 + 0.12, 0, -d / 2 + 0.12, metalMat);
+      addGroundedBox(group, 'sign_board', 0.46, 0.42, 0.05, -w / 2 + 0.12, 1.55, -d / 2 + 0.12, lineMat, outline);
+      break;
+    }
+
+    case 'balcony_railing': {
+      // Mezzanine / balcony safety guardrail with corner posts, top handrail & vertical balusters
+      const railH = Math.max(0.95, h);
+      addGroundedBox(group, 'top_rail', w, 0.07, Math.max(0.08, d), 0, railH - 0.07, 0, primaryMat, outline);
+      addGroundedBox(group, 'bot_rail', w, 0.06, Math.max(0.06, d * 0.8), 0, 0.08, 0, metalMat);
+      addGroundedBox(group, 'post_l', 0.09, railH, 0.09, -w / 2 + 0.05, 0, 0, metalMat, outline);
+      addGroundedBox(group, 'post_r', 0.09, railH, 0.09, w / 2 - 0.05, 0, 0, metalMat, outline);
+      const pickets = Math.max(4, Math.floor(w / 0.38));
+      for (let i = 1; i < pickets; i += 1) {
+        const px = -w / 2 + (i / pickets) * w;
+        addGroundedBox(group, `baluster_${i}`, 0.035, railH - 0.14, 0.035, px, 0.08, 0, metalMat);
+      }
+      break;
+    }
+
     case 'blenderkit_proxy': {
       // Translucent architectural bounding-box proxy clearly marked for local Blender 5.3 resolution
       const proxyMat = new THREE.MeshStandardMaterial({
@@ -427,7 +552,7 @@ export function buildHumanScaleMannequin(): THREE.Group {
  * doorway/window cutouts, cutaway ceiling beams, and optional -col collision overlay).
  */
 export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
-  const { blueprint, shader, preset, useNoirShader, showCollisions, textures } = opts;
+  const { blueprint, shader, preset, useNoirShader, showCollisions, textures, activeFloorFilter } = opts;
   const archGroup = new THREE.Group();
   archGroup.name = 'ArchitectureRoot';
 
@@ -470,27 +595,104 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
     opacity: 0.42,
   });
 
-  // 1. Ground slab (top strictly at Y=0)
+  // Resolve sorted multi-level floor stack
+  const allFloors =
+    blueprint.floors && blueprint.floors.length > 0
+      ? [...blueprint.floors].sort((a, b) => a.level - b.level)
+      : [{ level: 0, name: 'Térreo', elevationY: 0, ceilingHeight: blueprint.envelope.height }];
+
+  const floorMap = new Map(allFloors.map((f) => [f.level, f]));
+  const isLevelVisible = (lvl: number) =>
+    activeFloorFilter === 'all' ? true : lvl <= activeFloorFilter;
+
+  const visibleFloors = allFloors.filter((f) => isLevelVisible(f.level));
   const { width, depth, height } = blueprint.envelope;
-  const floorMesh = addGroundedBox(
-    archGroup,
-    'FloorSlab-col',
-    width + 0.6,
-    0.24,
-    depth + 0.6,
-    0,
-    -0.24,
-    0,
-    floorMat,
-  );
-  if (showCollisions) {
-    const col = new THREE.Mesh(floorMesh.geometry, collisionMat);
-    col.position.copy(floorMesh.position);
-    archGroup.add(col);
+
+  // 1. Ground slab at L0 (top strictly at Y=0)
+  if (isLevelVisible(0)) {
+    const floorMesh = addGroundedBox(
+      archGroup,
+      'FloorSlab_L0-col',
+      width + 0.6,
+      0.24,
+      depth + 0.6,
+      0,
+      -0.24,
+      0,
+      floorMat,
+    );
+    if (showCollisions) {
+      const col = new THREE.Mesh(floorMesh.geometry, collisionMat);
+      col.position.copy(floorMesh.position);
+      archGroup.add(col);
+    }
   }
 
-  // Subtle zone inlay planes offset by +0.015 on Y (zero Z-fighting)
+  // 1b. Intermediate upper-floor / basement structural slabs strictly matching each floor's zone footprints
+  // so outdoor ground-level zones (like a motorcycle parking lot) stay open-air.
+  visibleFloors.forEach((fl) => {
+    if (fl.level === 0) return;
+    const flZones = blueprint.zones.filter((z) => (z.floorLevel ?? 0) === fl.level);
+    const slabThickness = 0.18;
+    if (flZones.length > 0) {
+      flZones.forEach((z, idx) => {
+        const slab = addGroundedBox(
+          archGroup,
+          `FloorSlab_L${fl.level}_${idx}-col`,
+          z.width + 0.24,
+          slabThickness,
+          z.depth + 0.24,
+          z.x,
+          fl.elevationY - slabThickness,
+          z.z,
+          floorMat,
+          useNoirShader ? outlineMat : undefined,
+        );
+        // Subtle steel fascia edge trim along upper slabs
+        addGroundedBox(
+          archGroup,
+          `SlabTrim_L${fl.level}_${idx}`,
+          z.width + 0.3,
+          0.08,
+          z.depth + 0.3,
+          z.x,
+          fl.elevationY - slabThickness - 0.02,
+          z.z,
+          trimMat,
+        );
+        if (showCollisions) {
+          const col = new THREE.Mesh(slab.geometry, collisionMat);
+          col.position.copy(slab.position);
+          archGroup.add(col);
+        }
+      });
+    } else {
+      const fallbackW = fl.level < 0 ? width * 0.72 : width * 0.6;
+      const fallbackD = fl.level < 0 ? depth * 0.72 : depth * 0.65;
+      const slab = addGroundedBox(
+        archGroup,
+        `FloorSlab_L${fl.level}_fallback-col`,
+        fallbackW,
+        slabThickness,
+        fallbackD,
+        0,
+        fl.elevationY - slabThickness,
+        0,
+        floorMat,
+      );
+      if (showCollisions) {
+        const col = new THREE.Mesh(slab.geometry, collisionMat);
+        col.position.copy(slab.position);
+        archGroup.add(col);
+      }
+    }
+  });
+
+  // Subtle zone inlay planes offset by +0.002 on each visible floor's elevationY (zero Z-fighting)
   blueprint.zones.forEach((zone, idx) => {
+    const lvl = zone.floorLevel ?? 0;
+    if (!isLevelVisible(lvl)) return;
+    const baseY = floorMap.get(lvl)?.elevationY ?? 0;
     const zoneColor =
       zone.floorMaterial === 'wet_asphalt'
         ? '#1f2530'
@@ -510,20 +712,24 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
     });
     const plate = addGroundedBox(
       archGroup,
-      `zone_floor_${idx}`,
+      `zone_floor_L${lvl}_${idx}`,
       zone.width,
       0.025,
       zone.depth,
       zone.x,
-      0.002,
+      baseY + 0.002,
       zone.z,
       zMat,
     );
     plate.castShadow = false;
   });
 
-  // 2. Architectural walls with real doorway/window openings & frames
+  // 2. Architectural walls per visible floor with real doorway/window openings & frames
   const buildWall = (wall: WallSegment, idx: number) => {
+    const lvl = wall.floorLevel ?? 0;
+    if (!isLevelVisible(lvl)) return;
+    const baseY = floorMap.get(lvl)?.elevationY ?? 0;
+
     const dx = wall.x2 - wall.x1;
     const dz = wall.z2 - wall.z1;
     const length = Math.hypot(dx, dz);
@@ -531,8 +737,8 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
     const angle = -Math.atan2(dz, dx);
 
     const wGroup = new THREE.Group();
-    wGroup.name = `Wall_${idx}_${wall.id}`;
-    wGroup.position.set(wall.x1, 0, wall.z1);
+    wGroup.name = `Wall_L${lvl}_${idx}_${wall.id}`;
+    wGroup.position.set(wall.x1, baseY, wall.z1);
     wGroup.rotation.y = angle;
 
     const addWallPart = (name: string, start: number, segLen: number, y0: number, segH: number) => {
@@ -566,7 +772,6 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
       addWallPart(`${wall.id}_L`, 0, center - doorW / 2, 0, wall.height);
       addWallPart(`${wall.id}_R`, center + doorW / 2, length - (center + doorW / 2), 0, wall.height);
       addWallPart(`${wall.id}_lintel`, center - doorW / 2, doorW, doorH, wall.height - doorH);
-      // Door jamb trim
       addGroundedBox(wGroup, `${wall.id}_jambL`, 0.08, doorH, wall.thickness + 0.06, center - doorW / 2, 0, 0, trimMat);
       addGroundedBox(wGroup, `${wall.id}_jambR`, 0.08, doorH, wall.thickness + 0.06, center + doorW / 2, 0, 0, trimMat);
       addGroundedBox(wGroup, `${wall.id}_head`, doorW + 0.12, 0.09, wall.thickness + 0.06, center, doorH, 0, trimMat);
@@ -582,7 +787,6 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
       addWallPart(`${wall.id}_R`, center + winW / 2, length - (center + winW / 2), 0, wall.height);
       addWallPart(`${wall.id}_sill`, center - winW / 2, winW, 0, sill);
       addWallPart(`${wall.id}_head`, center - winW / 2, winW, sill + winH, wall.height - (sill + winH));
-      // Window frame & mullion
       addGroundedBox(wGroup, `${wall.id}_sillTrim`, winW + 0.14, 0.08, wall.thickness + 0.1, center, sill, 0, trimMat);
       addGroundedBox(wGroup, `${wall.id}_mullion`, 0.06, winH, 0.08, center, sill, 0, trimMat);
     } else {
@@ -598,25 +802,64 @@ export function buildArchitectureGroup(opts: BuildSceneOptions): THREE.Group {
 
   blueprint.walls.forEach(buildWall);
 
-  // 3. Ceiling / roof slab (respects cutaway ceiling toggle for interior editing)
+  // 3. Ceiling / roof slab on the highest visible floor (respects cutaway ceiling & keeps outdoor zones open-air)
+  const topVisibleFloor = visibleFloors[visibleFloors.length - 1] ?? {
+    level: 0,
+    elevationY: 0,
+    ceilingHeight: height,
+  };
+  const roofY = topVisibleFloor.elevationY + topVisibleFloor.ceilingHeight;
+  const topIndoorZones = blueprint.zones.filter(
+    (z) => (z.floorLevel ?? 0) === topVisibleFloor.level && !z.isOutdoor,
+  );
+  const allTopZones =
+    topIndoorZones.length > 0
+      ? topIndoorZones
+      : blueprint.zones.filter((z) => (z.floorLevel ?? 0) === 0 && !z.isOutdoor);
+
+  const roofBounds =
+    allTopZones.length > 0
+      ? (() => {
+          const minX = Math.min(...allTopZones.map((z) => z.x - z.width / 2));
+          const maxX = Math.max(...allTopZones.map((z) => z.x + z.width / 2));
+          const minZ = Math.min(...allTopZones.map((z) => z.z - z.depth / 2));
+          const maxZ = Math.max(...allTopZones.map((z) => z.z + z.depth / 2));
+          return {
+            cx: (minX + maxX) / 2,
+            cz: (minZ + maxZ) / 2,
+            w: Math.max(2, maxX - minX + 0.5),
+            d: Math.max(2, maxZ - minZ + 0.5),
+          };
+        })()
+      : { cx: 0, cz: 0, w: width + 0.5, d: depth + 0.5 };
+
   if (!blueprint.cutawayCeiling && blueprint.framing !== 'exterior') {
     addGroundedBox(
       archGroup,
       'RoofSlab-col',
-      width + 0.5,
+      roofBounds.w,
       0.18,
-      depth + 0.5,
-      0,
-      height,
-      0,
+      roofBounds.d,
+      roofBounds.cx,
+      roofY,
+      roofBounds.cz,
       trimMat,
     );
   } else if (blueprint.framing === 'interior' || blueprint.framing === 'mixed') {
-    // Structural cutaway roof ribs along top edge so room proportions read crisply without occluding interior
     const beamCount = 3;
     for (let i = 0; i < beamCount; i += 1) {
-      const bz = -depth * 0.35 + (i / (beamCount - 1)) * (depth * 0.7);
-      addGroundedBox(archGroup, `cutaway_beam_${i}`, width, 0.14, 0.14, 0, height - 0.12, bz, trimMat);
+      const bz = roofBounds.cz - roofBounds.d * 0.34 + (i / (beamCount - 1)) * (roofBounds.d * 0.68);
+      addGroundedBox(
+        archGroup,
+        `cutaway_beam_${i}`,
+        roofBounds.w - 0.3,
+        0.14,
+        0.14,
+        roofBounds.cx,
+        roofY - 0.12,
+        bz,
+        trimMat,
+      );
     }
   }
 

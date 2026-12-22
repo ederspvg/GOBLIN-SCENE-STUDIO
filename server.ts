@@ -107,6 +107,7 @@ async function startServer() {
       name: l.name,
       kit_default: l.kitDefault,
       envelope: l.envelope,
+      floors_count: l.starterFloors?.length ?? 1,
       underground_links: l.undergroundLinks,
       lore: l.lore,
     }));
@@ -125,6 +126,9 @@ async function startServer() {
         const sceneId = assertStrictSlug(body.scene_id, 'scene_id');
         const canonical = getCanonicalLocation(mapaId) ?? getCanonicalLocation('CUSTOM_FREE')!;
         const envObj = (body.envelope as Record<string, unknown> | undefined) ?? {};
+        const width = Number(envObj.width) || canonical.envelope.width;
+        const depth = Number(envObj.depth) || canonical.envelope.depth;
+        const height = Number(envObj.height) || canonical.envelope.height;
         const blueprint = createBlueprintFromLocation(canonical, {
           sceneId,
           scope: body.scope as ExportJobRequest['blueprint']['scope'],
@@ -133,16 +137,44 @@ async function startServer() {
             typeof body.parent_mapa_id === 'string' && body.parent_mapa_id
               ? normalizeAndValidateMapaId(body.parent_mapa_id)
               : undefined,
-          envelope: {
-            width: Number(envObj.width) || canonical.envelope.width,
-            depth: Number(envObj.depth) || canonical.envelope.depth,
-            height: Number(envObj.height) || canonical.envelope.height,
-          },
+          envelope: { width, depth, height },
         });
         if (typeof body.kit === 'string' && body.kit.trim()) {
           blueprint.kit = assertStrictSlug(body.kit.trim(), 'kit');
         }
         blueprint.mapaId = mapaId;
+
+        const promptText =
+          typeof body.prompt === 'string'
+            ? body.prompt.trim()
+            : typeof body.notes === 'string'
+              ? body.notes.trim()
+              : '';
+        const requestedFloors =
+          typeof body.floor_count === 'number' && Number.isFinite(body.floor_count)
+            ? Math.max(1, Math.min(3, Math.round(body.floor_count)))
+            : undefined;
+        const includeBasement = Boolean(body.include_basement);
+
+        if (promptText || requestedFloors !== undefined || includeBasement) {
+          const generated = await generateOrAnalyzeFloorplan({
+            mapaId,
+            scope: blueprint.scope,
+            framing: blueprint.framing,
+            anchorWidthMeters: width,
+            anchorDepthMeters: depth,
+            ceilingHeightMeters: height,
+            floorCount: requestedFloors,
+            includeBasement,
+            notes: promptText || undefined,
+          });
+          if (generated.floors.length > 0) blueprint.floors = generated.floors;
+          if (generated.walls.length > 0) blueprint.walls = generated.walls;
+          if (generated.zones.length > 0) blueprint.zones = generated.zones;
+          if (generated.assets.length > 0) blueprint.assets = generated.assets;
+          if (generated.palette) blueprint.palette = generated.palette;
+          if (generated.loreSummary) blueprint.loreSummary = generated.loreSummary;
+        }
 
         jobRequest = {
           blueprint,
@@ -151,7 +183,7 @@ async function startServer() {
           textureRecipe: {
             id: `api_${sceneId}`,
             name: `${blueprint.title} Noir Surface`,
-            prompt: blueprint.loreSummary,
+            prompt: promptText || blueprint.loreSummary,
             surfaceType: blueprint.zone === 'Z01' ? 'wet_asphalt' : 'concrete',
             baseColor: blueprint.palette.primary,
             secondaryColor: blueprint.palette.secondary,
@@ -250,6 +282,8 @@ async function startServer() {
         anchorWidthMeters: number;
         anchorDepthMeters: number;
         ceilingHeightMeters: number;
+        floorCount?: number;
+        includeBasement?: boolean;
         notes?: string;
         slotAFloorplanDataUrl?: string;
         slotBMoodDataUrl?: string;
