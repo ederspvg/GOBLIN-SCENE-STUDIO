@@ -73,8 +73,10 @@ function detectSoftwareGl(): boolean {
 
 function disposeObjectTree(obj: THREE.Object3D): void {
   obj.traverse((child) => {
+    if (child.userData?.isCachedGltf) return;
     if ((child as THREE.Mesh).isMesh) {
       const mesh = child as THREE.Mesh;
+      if (mesh.userData?.isSharedAsset) return;
       mesh.geometry?.dispose();
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       mats.forEach((m) => {
@@ -82,6 +84,35 @@ function disposeObjectTree(obj: THREE.Object3D): void {
       });
     }
   });
+}
+
+function normalizeLoadedGltfModel(sourceScene: THREE.Object3D): THREE.Group {
+  const model = sourceScene.clone(true);
+  _box3.setFromObject(model);
+  _box3.getSize(_size);
+  const maxDim = Math.max(_size.x, _size.y, _size.z, 0.01);
+  if (maxDim > 4.5) {
+    model.scale.setScalar(2.4 / maxDim);
+  } else if (maxDim < 0.25) {
+    model.scale.setScalar(0.9 / maxDim);
+  }
+  model.updateMatrixWorld(true);
+  _box3.setFromObject(model);
+  const center = _box3.getCenter(new THREE.Vector3());
+  model.position.x -= center.x;
+  model.position.z -= center.z;
+  model.position.y -= _box3.min.y;
+  model.traverse((c) => {
+    c.userData.isSharedAsset = true;
+    if ((c as THREE.Mesh).isMesh) {
+      c.castShadow = true;
+      c.receiveShadow = true;
+    }
+  });
+  const wrapper = new THREE.Group();
+  wrapper.userData.isCachedGltf = true;
+  wrapper.add(model);
+  return wrapper;
 }
 
 export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DProps>(
@@ -136,6 +167,8 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
 
     const floorsRef = useRef(blueprint.floors);
     floorsRef.current = blueprint.floors;
+
+    const polyHavenCacheRef = useRef<Map<string, THREE.Object3D>>(new Map());
 
     // 1. Initialize WebGLRenderer & core Three.js scene ONCE
     useEffect(() => {
@@ -552,47 +585,34 @@ export const SceneViewport3D = forwardRef<SceneViewportHandle, SceneViewport3DPr
           eng.propsContainer.add(group);
           eng.assetObjectMap.set(asset.id, group);
 
-        // If Poly Haven 1K glTF asset, asynchronously load real 3D model via sanitized proxy & ground at Y=0
+        // If Poly Haven 1K glTF asset, use cached model immediately or stream once via sanitized proxy
         if (asset.source === 'polyhaven' && asset.assetId) {
-          const gltfUrl = `/api/studio/polyhaven/gltf/${encodeURIComponent(asset.assetId)}`;
+          const cached = polyHavenCacheRef.current.get(asset.assetId);
+          if (cached) {
+            disposeObjectTree(group);
+            group.clear();
+            group.add(normalizeLoadedGltfModel(cached));
+            return;
+          }
+
+          const phId = asset.assetId;
+          const gltfUrl = `/api/studio/polyhaven/gltf/${encodeURIComponent(phId)}`;
           const loader = new GLTFLoader();
-          loader.setResourcePath(`/api/studio/polyhaven/gltf/${encodeURIComponent(asset.assetId)}/`);
+          loader.setResourcePath(`/api/studio/polyhaven/gltf/${encodeURIComponent(phId)}/`);
           loader.load(
             gltfUrl,
             (gltf) => {
-              if (!eng.assetObjectMap.has(asset.id)) return;
-              const model = gltf.scene;
-              _box3.setFromObject(model);
-              _box3.getSize(_size);
-              const maxDim = Math.max(_size.x, _size.y, _size.z, 0.01);
-              if (maxDim > 4.5) {
-                model.scale.setScalar(2.4 / maxDim);
-              } else if (maxDim < 0.25) {
-                model.scale.setScalar(0.9 / maxDim);
-              }
-              model.updateMatrixWorld(true);
-              _box3.setFromObject(model);
-              // Ground strictly at Y = 0 and center X/Z
-              const center = _box3.getCenter(new THREE.Vector3());
-              model.position.x -= center.x;
-              model.position.z -= center.z;
-              model.position.y -= _box3.min.y;
-              model.traverse((c) => {
-                if ((c as THREE.Mesh).isMesh) {
-                  c.castShadow = true;
-                  c.receiveShadow = true;
-                }
-              });
-
-              // Swap placeholder hull with real CC0 Poly Haven glTF mesh
+              polyHavenCacheRef.current.set(phId, gltf.scene);
+              // Strict reference identity guard prevents stale async loads from replacing a detached group
+              if (eng.assetObjectMap.get(asset.id) !== group) return;
               disposeObjectTree(group);
               group.clear();
-              group.add(model);
+              group.add(normalizeLoadedGltfModel(gltf.scene));
               eng.requestRender();
             },
             undefined,
-            () => {
-              // Keep stylized composite bounding fallback cleanly on network hiccup
+            (err) => {
+              console.warn(`[GOBLIN-SCENE-STUDIO] Failed to load Poly Haven model "${phId}":`, err);
             },
           );
         }

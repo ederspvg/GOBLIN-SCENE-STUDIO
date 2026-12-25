@@ -245,7 +245,7 @@ export function AssetsPanel({
       {!loading && subTab === 'blenderkit' && (
         <div className="space-y-2">
           <p className="text-[11px] text-[#9BA3B0]">
-            Inserts scaled bounding-box proxies tagged with <span className="font-mono-tabular text-[#E89B3C]">needs_local_blender: true</span> for Plan B Blender 5.3 resolution.
+            Inserts translucent orange wireframe bounding-box cubes tagged <span className="font-mono-tabular text-[#E89B3C]">needs_local_blender: true</span> (resolved into real meshes locally in Blender 5.3). For instant 3D meshes in the browser, use the <strong className="text-white">Poly Haven</strong> tab.
           </p>
           {proxies.map((proxy) => (
             <div

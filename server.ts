@@ -25,6 +25,12 @@ import {
   generateOrAnalyzeFloorplan,
   synthesizeNoirTextureRecipe,
 } from './server/geminiService';
+import {
+  getForjaJob,
+  startForjaAdjustJob,
+  startForjaModelJob,
+  startForjaTextureJob,
+} from './server/forjaGemini';
 import { handleStatelessMcpPost } from './server/mcpServer';
 import {
   executeExportPackageJob,
@@ -54,7 +60,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '10mb' }));
   app.use('/api', generalRateLimiter);
   app.use('/mcp', generalRateLimiter);
 
@@ -407,6 +413,135 @@ async function startServer() {
       `attachment; filename="${record.status.sceneId}_uuh_tapera.zip"`,
     );
     res.send(record.zipBuffer);
+  });
+
+  // =========================================================================
+  // 4B. FORJA 3D STUDIO AI GENERATION, MULTI-CYCLE AUDIT & FINE-TUNING ROUTES
+  // =========================================================================
+  app.post('/api/forja/generate-model', requireStudioSameOrigin, heavyJobRateLimiter, (req, res) => {
+    try {
+      const body = req.body as {
+        prompt?: string;
+        lod?: 'low' | 'mid' | 'high';
+        auditCycles?: number;
+        referenceImageDataUrl?: string;
+      };
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      const hasImage =
+        typeof body.referenceImageDataUrl === 'string' &&
+        body.referenceImageDataUrl.startsWith('data:image/');
+
+      if (!hasImage && prompt.length < 3) {
+        res.status(400).json({
+          error: 'Informe uma descrição (até 10.000 caracteres) ou anexe uma imagem de referência.',
+        });
+        return;
+      }
+      if (prompt.length > 10000) {
+        res.status(400).json({ error: 'O prompt excedeu o limite máximo de 10.000 caracteres.' });
+        return;
+      }
+      const lod = body.lod === 'low' || body.lod === 'high' ? body.lod : 'mid';
+      const rawCycles = Number(body.auditCycles);
+      const auditCycles = Number.isFinite(rawCycles) ? Math.max(0, Math.min(6, Math.round(rawCycles))) : 0;
+      const job = startForjaModelJob({
+        prompt,
+        lod,
+        auditCycles,
+        referenceImageDataUrl: hasImage ? body.referenceImageDataUrl : undefined,
+      });
+      res.status(202).json({ jobId: job.jobId, status: job.status, progress: job.progress });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao iniciar geração do modelo 3D.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.post('/api/forja/adjust-model', requireStudioSameOrigin, heavyJobRateLimiter, (req, res) => {
+    try {
+      const body = req.body as {
+        currentModelo?: unknown;
+        adjustmentPrompt?: string;
+        lod?: 'low' | 'mid' | 'high';
+        auditCycles?: number;
+        referenceImageDataUrl?: string;
+      };
+      const adjustmentPrompt =
+        typeof body.adjustmentPrompt === 'string' ? body.adjustmentPrompt.trim() : '';
+      if (!body.currentModelo || typeof body.currentModelo !== 'object') {
+        res.status(400).json({ error: 'Modelo atual inválido para ajuste fino.' });
+        return;
+      }
+      if (adjustmentPrompt.length < 3) {
+        res.status(400).json({
+          error: 'Descreva qual ajuste fino deseja aplicar ao modelo 3D (mínimo 3 caracteres).',
+        });
+        return;
+      }
+      if (adjustmentPrompt.length > 5000) {
+        res.status(400).json({ error: 'O pedido de ajuste fino excedeu 5.000 caracteres.' });
+        return;
+      }
+      const hasImage =
+        typeof body.referenceImageDataUrl === 'string' &&
+        body.referenceImageDataUrl.startsWith('data:image/');
+      const lod = body.lod === 'low' || body.lod === 'high' ? body.lod : 'high';
+      const rawCycles = Number(body.auditCycles);
+      const auditCycles = Number.isFinite(rawCycles) ? Math.max(0, Math.min(4, Math.round(rawCycles))) : 1;
+
+      const job = startForjaAdjustJob({
+        currentModelo: body.currentModelo as Parameters<typeof startForjaAdjustJob>[0]['currentModelo'],
+        adjustmentPrompt,
+        lod,
+        auditCycles,
+        referenceImageDataUrl: hasImage ? body.referenceImageDataUrl : undefined,
+      });
+      res.status(202).json({ jobId: job.jobId, status: job.status, progress: job.progress });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao iniciar ajuste fino do modelo 3D.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.post('/api/forja/refine-texture', requireStudioSameOrigin, heavyJobRateLimiter, (req, res) => {
+    try {
+      const body = req.body as {
+        materialName?: string;
+        currentDescription?: string;
+        pattern?: string;
+        baseColorHex?: string;
+        userPrompt?: string;
+      };
+      const job = startForjaTextureJob({
+        materialName: String(body.materialName || 'Material').slice(0, 80),
+        currentDescription: String(body.currentDescription || 'Superfície PBR').slice(0, 220),
+        pattern: (body.pattern || 'concrete') as Parameters<typeof startForjaTextureJob>[0]['pattern'],
+        baseColorHex: String(body.baseColorHex || '#808890'),
+        userPrompt: typeof body.userPrompt === 'string' ? body.userPrompt.slice(0, 400) : undefined,
+      });
+      res.status(202).json({ jobId: job.jobId, status: job.status });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao iniciar refinamento da textura PBR.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.get('/api/forja/jobs/:jobId', requireStudioSameOrigin, (req, res) => {
+    const job = getForjaJob(String(req.params.jobId));
+    if (!job) {
+      res.status(404).json({ error: 'Tarefa de geração não encontrada ou expirada.' });
+      return;
+    }
+    res.json({
+      jobId: job.jobId,
+      status: job.status,
+      elapsedSec: Math.round((Date.now() - job.createdAt) / 1000),
+      progress: job.progress,
+      modelo: job.modelo,
+      auditReport: job.auditReport,
+      materialPatch: job.materialPatch,
+      error: job.error,
+    });
   });
 
   // =========================================================================

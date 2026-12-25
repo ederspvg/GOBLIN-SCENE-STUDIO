@@ -464,6 +464,25 @@ export function buildCompositePropGroup(
       break;
     }
 
+    case 'polyhaven_model': {
+      // Subtle translucent wireframe frame shown briefly while the real CC0 Poly Haven 1K glTF streams in
+      const loadingMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#60b5d4'),
+        transparent: true,
+        opacity: 0.16,
+        roughness: 0.6,
+        depthWrite: false,
+      });
+      const box = addGroundedBox(group, 'polyhaven_loading_hull', w, h, d, 0, 0, 0, loadingMat);
+      const wire = new THREE.LineSegments(
+        new THREE.EdgesGeometry(box.geometry),
+        new THREE.LineBasicMaterial({ color: 0x60b5d4, transparent: true, opacity: 0.65 }),
+      );
+      wire.position.copy(box.position);
+      group.add(wire);
+      break;
+    }
+
     case 'blenderkit_proxy': {
       // Translucent architectural bounding-box proxy clearly marked for local Blender 5.3 resolution
       const proxyMat = new THREE.MeshStandardMaterial({
